@@ -219,9 +219,20 @@ require('fs').mkdirSync(OUT, { recursive: true });
     await p6.click('button[title="Mark set done and start rest"] >> nth=0');
     assert(await p6.isVisible('text=/^1:(30|29)$/'), 'auto rest timer started at default 90s');
     await p6.click('button[title="Mark set done and start rest"] >> nth=0'); // set 2 (set 1 now shows ✓)
-    await p6.click('text=Save & Complete'); await p6.waitForTimeout(400);
+    const nSets = await p6.locator('input[placeholder=Weight]').count();
+    assert(nSets > 2, 'first lift has more than 2 sets');
+    await p6.click(`text=Save 2 of ${nSets} sets`); await p6.waitForTimeout(400); // label warns unchecked sets are dropped
     const up = posts6.filter(p => p.action === 'upsert').pop();
     assert.equal(up.entries[0].entry.setLogs.length, 2, 'only the 2 checked sets saved');
+    // Save all overrides the check-offs; RPE is stored on the entry
+    await p6.locator(`div.cursor-pointer:has-text("${ex.name}")`).first().click();
+    await p6.click('button:has-text("+ Add set")');
+    await p6.click('button[title="Mark set done and start rest"] >> nth=0');
+    await p6.click('button[aria-pressed]:text-is("8")');
+    await p6.click('text=/Save all 3 sets/'); await p6.waitForTimeout(400);
+    const upAll = posts6.filter(p => p.action === 'upsert').pop().entries[0].entry;
+    assert.equal(upAll.setLogs.length, 3, 'Save all keeps unchecked sets');
+    assert.equal(upAll.rpe, '8', 'RPE saved');
     // Remove log
     await p6.locator(`div.cursor-pointer:has-text("${ex.name}")`).first().click();
     p6.once('dialog', d => d.accept());

@@ -79,3 +79,14 @@ v2 (`strength-cardio-sites-apps-script.gs`):
 5. **Automatic migration:** on first request, the v1 `State!A1` blob is imported once; the `State` sheet is left as a backup.
 
 **Deploy step:** paste the new `.gs`, add `SYNC_KEY`, then Manage deployments > edit > New version (keeps the same URL). The tracker shows "⚠ Offline" until the key is entered on that device.
+
+## Pass 4: dummy-data validation and fixes (2026-12-20)
+
+`tests/fullstack.sim.js` (`npm run sim`) seeds 8 weeks of deterministic training into the real `.gs` (mock Sheets in a Node vm), routes the browser's sync calls into it, and checks Progress tiles against an independent computation, the setup link, set check-offs, offline saves, cross-device removal, and export.
+
+1. **Sheet text safety:** Summary and Notes columns are text-formatted and formula-looking values get an apostrophe prefix. Blank weights no longer summarize as a leading `-`, which Sheets can parse as a formula. Requires an Apps Script redeploy (New version).
+2. **Deload suggestion has a number:** uses the plan's percentage ("60% of W3 load"); notes without one default to 70%.
+3. **Partial check-off is visible:** Save reads "Save 2 of 4 sets", with "Save all" to keep unchecked sets. The `done` flag is no longer stored.
+4. **e1RM headline excludes deloads;** deload points are hollow and labeled in the tooltip and table.
+5. **Export backup (JSON)** in Settings.
+6. **44px set check button;** optional **RPE 6 to 10** per lift, shown in "Last", the chart tooltip, and the Sheet summary.

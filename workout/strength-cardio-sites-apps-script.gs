@@ -96,6 +96,9 @@ function getLogSheet_() {
   // Plain-text Date column: otherwise Sheets converts '2027-01-04' into a Date
   // object and key lookups stop matching (the v1 History duplication bug).
   sheet.getRange('A:A').setNumberFormat('@');
+  // Summary and Notes are free text: keep them plain text so a note like "=..." or
+  // "-x8" is never parsed as a formula.
+  sheet.getRange('E:F').setNumberFormat('@');
   return sheet;
 }
 
@@ -124,7 +127,7 @@ function readRows_() {
 
 function summarize_(entry) {
   if (entry.setLogs && entry.setLogs.length) {
-    return entry.setLogs.map(s => (s.weight || '-') + 'x' + (s.reps || '-')).join(' · ');
+    return entry.setLogs.map(s => (s.weight || '—') + '×' + (s.reps || '—')).join(' · ') + (entry.rpe ? ' @RPE ' + entry.rpe : '');
   }
   const parts = [];
   if (entry.duration) parts.push(entry.duration);
@@ -134,9 +137,15 @@ function summarize_(entry) {
   return parts.join(' / ');
 }
 
+// Belt and braces with the text format above: a leading apostrophe makes Sheets store
+// the cell as literal text (the apostrophe itself is not shown or returned).
+function safeText_(v) {
+  return /^[=+\-@]/.test(String(v)) ? "'" + v : v;
+}
+
 function toRow_(date, session, key, entry) {
   const updated = entry.updatedAt ? new Date(entry.updatedAt) : '';
-  return [date, session, key, entry.completed ? 'Yes' : '', summarize_(entry), entry.notes || '', updated, JSON.stringify(entry)];
+  return [date, session, key, entry.completed ? 'Yes' : '', safeText_(summarize_(entry)), safeText_(entry.notes || ''), updated, JSON.stringify(entry)];
 }
 
 function upsert_(entries) {
