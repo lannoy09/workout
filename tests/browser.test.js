@@ -288,5 +288,23 @@ require('fs').mkdirSync(OUT, { recursive: true });
     assert.equal(errs7.length, 0, errs7.join(' | '));
     await c7.close();
   }
+  // Lift suggestion after a deload week uses the last working (non-deload) session
+  {
+    const html = require('fs').readFileSync(DIR + 'strength-cardio-sites.html', 'utf8');
+    const plan = JSON.parse(/const DEFAULT_WORKOUT_DATA = (\{.*?\});\n/s.exec(html)[1]);
+    const lift = plan['2027-01-18'].am.exercises[0].name;
+    assert(/deload/i.test(plan['2027-01-25'].am.exercises[0].notes), 'week 4 is a deload');
+    const c8 = await browser.newContext({ timezoneId: 'America/Los_Angeles' }); const p8 = await c8.newPage();
+    await p8.route('https://script.google.com/**', r => r.abort());
+    const sl = (w, n) => Array.from({ length: n }, () => ({ weight: String(w), reps: '8', notes: '' }));
+    await p8.addInitScript(([k, a, c]) => localStorage.setItem('strength-cardio-workout-log-v1', JSON.stringify({
+      '2027-01-18': { am: { [k]: { setLogs: a, notes: '', completed: true, updatedAt: 1 } } },
+      '2027-01-25': { am: { [k]: { setLogs: c, notes: '', completed: true, updatedAt: 2 } } } })), [lift, sl(185, 4), sl(110, 2)]);
+    await p8.clock.setFixedTime(new Date('2027-02-01T07:00:00-08:00'));
+    await p8.goto('file://' + DIR + 'strength-cardio-sites.html'); await p8.waitForSelector('text=/[0-9]+ days/');
+    const t = await p8.locator('div.cursor-pointer').filter({ hasText: lift }).first().innerText();
+    assert(/Last Jan 18: 185×8/.test(t) && /Try 190/.test(t), 'post-deload suggestion uses working weight: ' + t);
+    await c8.close();
+  }
   console.log('Browser tests: all passed'); await browser.close();
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });

@@ -659,15 +659,21 @@ function WorkoutTracker() {
   };
 
   // Most recent earlier session of this lift that has at least one weighted set.
+  // Deload sessions are skipped (their planned light loads are not the working baseline);
+  // if a lift has only deload history, that is used rather than nothing.
+  const wasDeload = (d, s, name) => /deload/i.test(workoutPlan[d]?.[s]?.exercises?.find(e => e.name === name)?.notes || '');
   const getLastPerformance = (exerciseName) => {
     const dates = Object.keys(workoutLog).filter(d => d < selectedDate).sort().reverse();
+    let fallback = null;
     for (const d of dates) {
       for (const s of ['am', 'pm']) {
         const entry = workoutLog[d]?.[s]?.[exerciseName];
-        if (topWeight(entry) > 0) return { date: d, entry };
+        if (!(topWeight(entry) > 0)) continue;
+        if (!wasDeload(d, s, exerciseName)) return { date: d, entry };
+        fallback = fallback || { date: d, entry };
       }
     }
-    return null;
+    return fallback;
   };
 
   // Progression rule, following the plan's own cues:
