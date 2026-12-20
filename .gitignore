@@ -2,3 +2,6 @@
 .idea/
 .claude/
 .playwright-mcp/
+
+# GitHub personal access token (local only, never commit)
+.github-pat
