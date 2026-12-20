@@ -253,5 +253,23 @@ require('fs').mkdirSync(OUT, { recursive: true });
     assert.equal(errs.length, 0, errs.join(' | '));
     await ctx6.close();
   }
+  // Row (meters) and trainer (minutes) targets
+  {
+    const c7 = await browser.newContext({ timezoneId: 'America/Los_Angeles' }); const p7 = await c7.newPage();
+    await p7.route('https://script.google.com/**', r => r.fulfill({ contentType: 'application/json', body: '{"ok":true,"version":2,"log":{},"clearedAt":0,"written":1}' }));
+    await p7.clock.setFixedTime(new Date('2027-01-05T19:00:00-08:00'));
+    await p7.goto('file://' + DIR + 'strength-cardio-sites.html'); await p7.waitForSelector('text=/[0-9]+ days/');
+    await p7.click('button:has-text("PM")');
+    await p7.locator('div.cursor-pointer:has-text("Row:")').first().click();
+    assert(await p7.isVisible('text=🎯 Target: 6,000 m'), 'row target in meters');
+    await p7.fill('input[placeholder="6,000 m"]', '6.3k'); await p7.click('text=Save & Complete'); await p7.waitForTimeout(200);
+    { const tx = await p7.locator('div.cursor-pointer:has-text("Row:")').first().innerText(); assert(/6,300 m \(105% of target\)/.test(tx), 'row meters parsed: ' + tx); }
+    await p7.locator('div.flex.items-center.justify-between.bg-gray-800 button').first().click(); // Mon
+    await p7.click('button:has-text("PM")');
+    await p7.locator('div.cursor-pointer:has-text("Bike:")').first().click();
+    await p7.fill('input[placeholder="45 min"]', '1:00:00'); await p7.click('text=Save & Complete'); await p7.waitForTimeout(200);
+    assert(/60 min \(133% of target\)/.test(await p7.locator('div.cursor-pointer:has-text("Bike:")').first().innerText()), 'bike minutes parsed');
+    await c7.close();
+  }
   console.log('Browser tests: all passed'); await browser.close();
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });
