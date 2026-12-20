@@ -533,7 +533,7 @@ def apply_run_targets(plan, marathon_path):
 # Volume steps DOWN in Phase 3 because running peaks there (22-37.5 mi/week).
 # Row paces are offsets from your 10k erg pace per 500 m (P10k). Set ROW_10K_SPLIT
 # (e.g. '2:05') to print absolute splits instead of offsets.
-ROW_10K_SPLIT = None
+ROW_10K_SPLIT = '2:00.75'  # 40:15 10k erg (2026-12-20)
 
 def _split(offset):
     if not ROW_10K_SPLIT:

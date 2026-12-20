@@ -102,4 +102,4 @@ v2 (`strength-cardio-sites-apps-script.gs`):
 | 3 Power / Hybrid (25-36) | 6 / 8 / 10 × 250 m power, P10k -12s | 30 / 30 min Z2 | 22 to 37.5 |
 | 4 Peak Strength (37-48) | 7,000 / 7,000 / 8,000 m steady, last 1,000 m at P10k | 40 / 35 min Z2 | 25 |
 
-Deload weeks: row 5,000 m easy (4,000 m in Phase 3), trainer 25 min. Weeks 49-52: row 4,000 to 3,000 m easy. Set `ROW_10K_SPLIT` to print absolute splits.
+Deload weeks: row 5,000 m easy (4,000 m in Phase 3), trainer 25 min. Weeks 49-52: row 4,000 to 3,000 m easy. `ROW_10K_SPLIT` = 2:00.75 (40:15 10k), so notes print absolute splits (steady 2:12.8 to 2:15.8, threshold 1:58.8 to 2:00.8, power 1:48.8).
