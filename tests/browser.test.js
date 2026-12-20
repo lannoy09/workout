@@ -253,22 +253,39 @@ require('fs').mkdirSync(OUT, { recursive: true });
     assert.equal(errs.length, 0, errs.join(' | '));
     await ctx6.close();
   }
-  // Row (meters) and trainer (minutes) targets
+  // Row (meters) and trainer (miles) targets + cardio suggestions from the last session
   {
     const c7 = await browser.newContext({ timezoneId: 'America/Los_Angeles' }); const p7 = await c7.newPage();
+    const errs7 = []; p7.on('pageerror', e => errs7.push(e.message));
     await p7.route('https://script.google.com/**', r => r.fulfill({ contentType: 'application/json', body: '{"ok":true,"version":2,"log":{},"clearedAt":0,"written":1}' }));
-    await p7.clock.setFixedTime(new Date('2027-01-05T19:00:00-08:00'));
-    await p7.goto('file://' + DIR + 'strength-cardio-sites.html'); await p7.waitForSelector('text=/[0-9]+ days/');
-    await p7.click('button:has-text("PM")');
-    await p7.locator('div.cursor-pointer:has-text("Row:")').first().click();
-    assert(await p7.isVisible('text=🎯 Target: 6,000 m'), 'row target in meters');
-    await p7.fill('input[placeholder="6,000 m"]', '6.3k'); await p7.click('text=Save & Complete'); await p7.waitForTimeout(200);
-    { const tx = await p7.locator('div.cursor-pointer:has-text("Row:")').first().innerText(); assert(/6,300 m \(105% of target\)/.test(tx), 'row meters parsed: ' + tx); }
-    await p7.locator('div.flex.items-center.justify-between.bg-gray-800 button').first().click(); // Mon
-    await p7.click('button:has-text("PM")');
-    await p7.locator('div.cursor-pointer:has-text("Bike:")').first().click();
-    await p7.fill('input[placeholder="45 min"]', '1:00:00'); await p7.click('text=Save & Complete'); await p7.waitForTimeout(200);
-    assert(/60 min \(133% of target\)/.test(await p7.locator('div.cursor-pointer:has-text("Bike:")').first().innerText()), 'bike minutes parsed');
+    const at = async (iso) => { await p7.clock.setFixedTime(new Date(iso + 'T19:00:00-08:00')); await p7.goto('file://' + DIR + 'strength-cardio-sites.html'); await p7.waitForSelector('text=/[0-9]+ days/'); await p7.click('button:has-text("PM")'); };
+    const card = kind => p7.locator(`div.cursor-pointer:has-text("${kind}:")`).first();
+    const field = label => p7.locator(`div:has(> label:text-is("${label}")) > input`);
+    const log = async (kind, { distance, duration }) => { await card(kind).click(); await field('Distance').fill(distance); await field('Duration').fill(duration); await p7.click('text=Save & Complete'); await p7.waitForTimeout(200); };
+    // Mon Jan 4: 15 mi bike in 52:00 -> 17.3 mph
+    await at('2027-01-04');
+    assert.equal(await (await p7.locator('div.cursor-pointer:has-text("Bike:")').first()).count(), 1);
+    await log('Bike', { distance: '15', duration: '52:00' });
+    { const t = await card('Bike').innerText(); assert(/15 mi · 52:00 \(100% of target\)/.test(t), 'bike miles target: ' + t); }
+    // Tue Jan 5: 6,000 m row in 27:00 -> 2:15.0/500m
+    await at('2027-01-05');
+    assert(await p7.isVisible('text=🎯 Target: 6,000 m') || (await card('Row').innerText()).includes('6,000 m'), 'row target in meters');
+    await log('Row', { distance: '6k', duration: '27:00' });
+    // Thu Jan 7: hold 17.3 mph for 12 mi -> ~42 min
+    await at('2027-01-07');
+    { const t = await card('Bike').innerText(); assert(/Last Jan 4: 15 mi in 52:00 \(17\.3 mph\)\s+→\s+Hold 17\.3 mph · ~42 min/.test(t), 'bike suggestion: ' + t); }
+    // Tue Jan 12: est 10k 2:02.0, hit distance -> 2:01.5, steady +13 -> 2:14.5; 7,000 m -> ~31 min
+    await at('2027-01-12');
+    { const t = await card('Row').innerText(); assert(/\(2:15\.0\/500m\)\s+→\s+Aim 2:14\.5\/500m · ~31 min/.test(t), 'row suggestion: ' + t); }
+    await card('Row').click();
+    assert(await p7.isVisible('input[placeholder="2:14.5/500m"]'), 'pace placeholder pre-set from suggestion');
+    await p7.keyboard.press('Escape');
+    // Mon Jan 11 bike falls short (13 of 17.5 mi) -> next Monday builds back +10%
+    await at('2027-01-11');
+    await log('Bike', { distance: '13', duration: '46:00' });
+    await at('2027-01-18');
+    { const t = await card('Bike').innerText(); assert(/Build to 14\.3 mi/.test(t), 'short ride builds back: ' + t); }
+    assert.equal(errs7.length, 0, errs7.join(' | '));
     await c7.close();
   }
   console.log('Browser tests: all passed'); await browser.close();
