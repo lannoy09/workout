@@ -51,6 +51,8 @@ const initialSelectedDate = (plan) => {
 
 // ---- Run targets ------------------------------------------------------------
 // Plan sessions carry targetMiles; imported plans fall back to "X mi" in notes.
+const BACKEND_OUTDATED = 'Backend outdated: the Apps Script is still v1. Redeploy strength-cardio-sites-apps-script.gs (Manage deployments > New version). Saves stay on this device until then.';
+
 const getRunTarget = (session) => {
   if (!session) return null;
   if (typeof session.targetMiles === 'number') return session.targetMiles;
@@ -215,23 +217,36 @@ function WorkoutTracker() {
 
   const getClearedAt = () => Number(localStorage.getItem(STORAGE_KEYS.clearedAt) || 0);
 
+  // Writes are only ever sent to a backend confirmed as v2. A v1 script reads
+  // body.log || {} and would overwrite State!A1 with {} on the first upsert.
+  const backendVersionRef = React.useRef(null);
+  const isV2Response = (json) => Number(json.version) >= 2 || Object.prototype.hasOwnProperty.call(json, 'clearedAt');
+
   const remoteCall = React.useCallback(async (payload) => {
     const key = localStorage.getItem(STORAGE_KEYS.syncKey) || '';
-    const res = payload
-      ? await fetch(BACKEND_URL, {
-          method: 'POST',
-          // text/plain avoids a CORS preflight, which Apps Script web apps do not answer
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ ...payload, key })
-        })
-      : await fetch(`${BACKEND_URL}?key=${encodeURIComponent(key)}`, { method: 'GET' });
+    const get = async () => {
+      const res = await fetch(`${BACKEND_URL}?key=${encodeURIComponent(key)}`, { method: 'GET' });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Remote error');
+      backendVersionRef.current = isV2Response(json) ? 2 : 1;
+      if (backendVersionRef.current < 2) throw new Error(BACKEND_OUTDATED);
+      return json;
+    };
+    if (!payload) return get();
+    if (backendVersionRef.current !== 2) await get(); // probe first; throws on v1
+    const res = await fetch(BACKEND_URL, {
+      method: 'POST',
+      // text/plain avoids a CORS preflight, which Apps Script web apps do not answer
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, key })
+    });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'Remote error');
     return json;
   }, []);
 
   const markSyncError = (e) => {
-    setSyncStatus('error');
+    setSyncStatus(String(e && e.message) === BACKEND_OUTDATED ? 'outdated' : 'error');
     setSyncError(String(e && e.message || e));
     console.warn('Sync failed:', e);
   };
@@ -516,9 +531,9 @@ function WorkoutTracker() {
             React.createElement('span', null, `${Object.keys(workoutPlan).length} Training Days`),
             React.createElement('span', { className: 'text-gray-600' }, '·'),
             React.createElement(BACKEND_URL ? 'button' : 'span', { onClick: BACKEND_URL ? runManualSync : undefined,
-              className: `text-xs ${BACKEND_URL ? 'hover:underline' : ''} ${syncStatus === 'synced' ? 'text-green-400' : syncStatus === 'syncing' ? 'text-yellow-400' : syncStatus === 'error' ? 'text-red-400' : 'text-gray-500'}`,
-              title: syncStatus === 'local-only' ? 'No backend configured: localStorage only' : syncStatus === 'synced' ? 'Synced to Google Sheet (tap to resync)' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'error' ? `Sync error: ${syncError || 'unknown'}. Changes are saved on this device and retry on next sync (tap to retry).` : 'Idle' },
-              syncStatus === 'synced' ? '● Synced' : syncStatus === 'syncing' ? '◌ Syncing' : syncStatus === 'error' ? '⚠ Offline' : syncStatus === 'local-only' ? '○ Local' : '◌ …'))),
+              className: `text-xs ${BACKEND_URL ? 'hover:underline' : ''} ${syncStatus === 'synced' ? 'text-green-400' : syncStatus === 'syncing' ? 'text-yellow-400' : syncStatus === 'error' || syncStatus === 'outdated' ? 'text-red-400' : 'text-gray-500'}`,
+              title: syncStatus === 'local-only' ? 'No backend configured: localStorage only' : syncStatus === 'synced' ? 'Synced to Google Sheet (tap to resync)' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'outdated' ? BACKEND_OUTDATED : syncStatus === 'error' ? `Sync error: ${syncError || 'unknown'}. Changes are saved on this device and retry on next sync (tap to retry).` : 'Idle' },
+              syncStatus === 'synced' ? '● Synced' : syncStatus === 'syncing' ? '◌ Syncing' : syncStatus === 'outdated' ? '⚠ Backend outdated' : syncStatus === 'error' ? '⚠ Offline' : syncStatus === 'local-only' ? '○ Local' : '◌ …'))),
         React.createElement('div', { className: 'flex-1 flex justify-end' },
           React.createElement('button', { onClick: () => setShowUploadModal(true), className: 'p-2 hover:bg-gray-800 rounded-lg', title: 'Settings' },
             React.createElement('svg', { className: 'w-6 h-6 text-gray-400', fill: 'none', stroke: 'currentColor', viewBox: '0 0 24 24' },
@@ -634,7 +649,7 @@ function WorkoutTracker() {
               className: 'w-full bg-gray-700 rounded-lg px-3 py-2 text-sm' }),
             React.createElement('button', { onClick: runManualSync, className: 'w-full py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm' },
               syncStatus === 'syncing' ? 'Syncing…' : 'Sync now'),
-            syncStatus === 'error' && syncError && React.createElement('div', { className: 'text-xs text-red-400' }, syncError)),
+            (syncStatus === 'error' || syncStatus === 'outdated') && syncError && React.createElement('div', { className: 'text-xs text-red-400' }, syncError)),
           React.createElement('div', { className: 'border-t border-gray-700 my-4' }),
           React.createElement('div', { className: 'space-y-3' },
             React.createElement('h4', { className: 'font-medium text-purple-400' }, '⚙️ Data'),

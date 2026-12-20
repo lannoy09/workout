@@ -47,7 +47,7 @@ function doGet(e) {
       log[r.date][r.session] = log[r.date][r.session] || {};
       log[r.date][r.session][r.key] = r.entry;
     });
-    return jsonResponse_({ ok: true, log: log, clearedAt: getClearedAt_() });
+    return jsonResponse_({ ok: true, version: 2, log: log, clearedAt: getClearedAt_() });
   } catch (err) {
     return jsonResponse_({ ok: false, error: errMsg_(err) });
   }
