@@ -537,29 +537,11 @@ def write_local_build(sites_path, local_path):
     Path(local_path).write_text(html, encoding='utf-8')
 
 
-def write_embed_build(sites_path, embed_path, key_path):
-    """Gitignored Google Sites build with the sync key baked in. Skipped if no key file."""
-    key_path = Path(key_path)
-    if not key_path.exists():
-        print(f'No {key_path.name}; skipped embed build')
-        return False
-    key = key_path.read_text(encoding='utf-8').strip()
-    assert re.fullmatch(r'[0-9A-Za-z_-]{16,}', key), 'sync key must be 16+ URL-safe characters'
-    html = Path(sites_path).read_text(encoding='utf-8')
-    html, n = re.subn(r"^const DEFAULT_SYNC_KEY = '';", f"const DEFAULT_SYNC_KEY = '{key}'; // baked in: DO NOT COMMIT",
-                      html, count=1, flags=re.MULTILINE)
-    assert n == 1
-    Path(embed_path).write_text(html, encoding='utf-8')
-    Path(embed_path).chmod(0o600)
-    return True
-
-
 def build_outputs():
     """Regenerate every derived HTML file from strength-cardio-sites.html."""
     sites = HERE / 'strength-cardio-sites.html'
     write_local_build(sites, HERE / 'strength-cardio.html')
-    if write_embed_build(sites, HERE / 'strength-cardio-sites.embed.html', HERE.parent / '.sync-key'):
-        print('Wrote strength-cardio-sites.embed.html (gitignored, sync key baked in)')
+    print('Regenerated strength-cardio.html')
 
 
 if __name__ == '__main__':
