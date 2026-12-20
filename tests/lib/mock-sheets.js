@@ -8,7 +8,7 @@ function makeEnv(){
   Sheet.prototype.getLastRow=function(){ let n=this.cells.length; while(n&&this.cells[n-1].every(x=>x===''||x==null)) n--; return n; };
   Sheet.prototype.setFrozenRows=()=>{};
   Sheet.prototype.getRange=function(r,c,nr,nc){ const sh=this;
-    if(typeof r==='string'){ if(r==='A:A') return {setNumberFormat:()=>sh.textCols.add(1)}; if(r==='A1') return {getValue:()=> (sh.cells[0]||[])[0]||''}; }
+    if(typeof r==='string'){ const cols=/^([A-Z]):([A-Z])$/.exec(r); if(cols) return {setNumberFormat:()=>{ for(let k=cols[1].charCodeAt(0);k<=cols[2].charCodeAt(0);k++) sh.textCols.add(k-64); }}; if(r==='A1') return {getValue:()=> (sh.cells[0]||[])[0]||''}; }
     nr=nr||1; nc=nc||1;
     return { setValues(vals){ vals.forEach((row,i)=>{ sh.cells[r-1+i]=sh.cells[r-1+i]||[]; row.forEach((v,j)=>sh.cells[r-1+i][c-1+j]=coerce(sh,c+j,v)); }); return this; },
       getValues(){ return Array.from({length:nr},(_,i)=>Array.from({length:nc},(_,j)=>((sh.cells[r-1+i]||[])[c-1+j]) ?? '')); },

@@ -279,7 +279,9 @@ function LineChart({ points, unit }) {
         React.createElement('text', { x: L - 4, y: y(t) + 3, textAnchor: 'end', fontSize: 9, fill: VIZ.text }, fmtNum(t)))),
       hover != null && React.createElement('line', { x1: x(points[hover]), x2: x(points[hover]), y1: T, y2: H - B, stroke: VIZ.ref, strokeWidth: 1, strokeDasharray: '2 2' }),
       React.createElement('path', { d: path, fill: 'none', stroke: VIZ.series, strokeWidth: 2, strokeLinejoin: 'round', strokeLinecap: 'round' }),
-      points.map((p, i) => React.createElement('circle', { key: i, cx: x(p), cy: y(p.y), r: hover === i ? 5 : 4, fill: VIZ.series, stroke: VIZ.surface, strokeWidth: 2 })),
+      // Deload sessions are drawn hollow so a planned light week does not read as lost strength.
+      points.map((p, i) => React.createElement('circle', { key: i, cx: x(p), cy: y(p.y), r: hover === i ? 5 : 4,
+        fill: p.deload ? VIZ.surface : VIZ.series, stroke: p.deload ? VIZ.series : VIZ.surface, strokeWidth: 2 })),
       labelIdx.map(i => React.createElement('text', { key: 'l' + i, x: x(points[i]), y: H - 8, textAnchor: i === 0 && points.length > 1 ? 'start' : 'end', fontSize: 9, fill: VIZ.text },
         formatShortDate(points[i].date)))),
     React.createElement('div', { className: 'text-[10px] text-gray-500 text-right -mt-1' }, unit));
@@ -546,6 +548,18 @@ function WorkoutTracker() {
     reader.readAsArrayBuffer(file);
   };
 
+  // Device-side backup, independent of the Sheet (covers unsynced saves and the local-only build).
+  const exportBackup = () => {
+    const data = { app: 'strength-cardio', exportedAt: new Date().toISOString(), workoutLog,
+      customPlan: localStorage.getItem(STORAGE_KEYS.customPlan) ? workoutPlan : null };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    a.download = `workout-backup-${todayISO()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    notify('success', 'Backup downloaded');
+  };
+
   const resetToDefault = () => {
     setWorkoutPlan(DEFAULT_WORKOUT_DATA);
     localStorage.removeItem(STORAGE_KEYS.customPlan);
@@ -617,8 +631,13 @@ function WorkoutTracker() {
     const top = topWeight(last.entry);
     const range = parseRepRange(ex.reps);
     const reps = (last.entry.setLogs || []).filter(sl => parseFloat(sl.weight) > 0).map(sl => parseInt(sl.reps, 10));
-    if (/deload/i.test(ex.notes || '')) return { last, weight: null, label: 'Deload: go lighter' };
     const step = top < 50 ? 2.5 : 5;
+    if (/deload/i.test(ex.notes || '')) {
+      // Use the plan's own percentage ("60% of W3 load"); "half volume" style notes default to 70%.
+      const pct = parseFloat((/(\d+)\s*%/.exec(ex.notes) || [])[1]) || 70;
+      const w = Math.max(step, Math.round(top * pct / 100 / step) * step);
+      return { last, weight: w, label: `Deload: ${fmtMiles(w)} (${pct}%)` };
+    }
     const missed = range && reps.some(r => !isNaN(r) && r < range.low);
     const allTop = range && reps.length && reps.every(r => !isNaN(r) && r >= range.high);
     if (!missed && (/add\s*[\d.]/i.test(ex.notes || '') || allTop)) return { last, weight: top + step, label: `Try ${fmtMiles(top + step)}` };
@@ -626,7 +645,8 @@ function WorkoutTracker() {
   };
 
   const formatLast = (last) => `Last ${formatDate(last.date).replace(/^\w+, /, '')}: ` +
-    last.entry.setLogs.filter(sl => sl.weight || sl.reps).map(sl => `${sl.weight || '—'}×${sl.reps || '—'}`).join(' · ');
+    last.entry.setLogs.filter(sl => sl.weight || sl.reps).map(sl => `${sl.weight || '—'}×${sl.reps || '—'}`).join(' · ') +
+    (last.entry.rpe ? ` @RPE ${last.entry.rpe}` : '');
 
   const suggestedWeight = (exercise) => { const sg = getSuggestion(exercise); return sg && sg.weight != null ? fmtMiles(sg.weight) : ''; };
 
@@ -658,13 +678,16 @@ function WorkoutTracker() {
     setShowLogModal(true);
   };
 
-  const saveLog = () => {
+  // Once any set is checked, Save keeps only checked sets (abandoned sets stay out of volume);
+  // the button says so, and "Save all" overrides.
+  const saveLog = ({ all = false } = {}) => {
     if (selectedDate > todayISO() && !confirm(`${formatDate(selectedDate)} is in the future. Log it anyway?`)) return;
     const newLog = { ...workoutLog };
     const session = currentExercise.sessionType;
     const key = currentExercise.name || currentExercise.session;
-    const usedChecks = !isCardioEntry(currentExercise) && (logEntry.setLogs || []).some(sl => sl.done);
-    const setLogs = usedChecks ? logEntry.setLogs.filter(sl => sl.done) : logEntry.setLogs;
+    const usedChecks = !all && !isCardioEntry(currentExercise) && (logEntry.setLogs || []).some(sl => sl.done);
+    // `done` is check-off UI state only; strip it so a reopened entry starts unchecked.
+    const setLogs = (usedChecks ? logEntry.setLogs.filter(sl => sl.done) : (logEntry.setLogs || [])).map(({ done, ...sl }) => sl);
     const entry = isCardioEntry(currentExercise)
       ? { ...cardioLog, completed: true, deleted: undefined, updatedAt: Date.now() }
       : { ...logEntry, setLogs, completed: true, deleted: undefined, updatedAt: Date.now() };
@@ -817,7 +840,8 @@ function WorkoutTracker() {
       let best = 0, bestSet = null;
       e.setLogs.forEach(sl => { const v = e1rm(parseFloat(sl.weight), parseInt(sl.reps, 10)); if (v > best) { best = v; bestSet = sl; } });
       if (!best) return;
-      (lifts[name] = lifts[name] || []).push({ date: d, y: Math.round(best), set: bestSet });
+      (lifts[name] = lifts[name] || []).push({ date: d, y: Math.round(best), set: bestSet, rpe: e.rpe || '',
+        deload: !!weeks.get(workoutPlan[d]?.week)?.deload });
     })));
     // Family series: best estimate per date across that family's variants.
     const families = {};
@@ -859,7 +883,9 @@ function WorkoutTracker() {
     const isFamily = lift && lift.startsWith('family:');
     const liftLabel = isFamily ? `${lift.slice(7)} (all variants)` : lift;
     const pts = !lift ? [] : isFamily ? pd.families[lift.slice(7)] : pd.lifts[lift];
-    const first = pts[0], last = pts[pts.length - 1];
+    // Headline compares training weeks only: a deload's planned drop is not a regression.
+    const trainPts = pts.filter(p => !p.deload).length ? pts.filter(p => !p.deload) : pts;
+    const first = trainPts[0], last = trainPts[trainPts.length - 1];
     const wkLabel = w => w.week === 0 ? 'W0' : `W${w.week}`;
     return React.createElement('div', { className: 'max-w-2xl mx-auto space-y-3' },
       React.createElement('div', { className: 'grid grid-cols-2 gap-2' },
@@ -869,15 +895,15 @@ function WorkoutTracker() {
         React.createElement(StatTile, { label: 'Personal records', value: pd.prs, sub: 'estimated 1RM beats' })),
       lift && React.createElement(ChartCard, {
           title: 'Estimated 1-rep max',
-          subtitle: first && last && pts.length > 1 ? `${liftLabel}: ${first.y} → ${last.y} lb (${last.y >= first.y ? '+' : ''}${last.y - first.y})` : `${liftLabel}: ${last.y} lb`,
-          table: { cols: ['Date', 'Best set', 'Est. 1RM'], rows: pts.slice().reverse().map(p => [formatShortDate(p.date), `${p.variant ? p.variant + ' ' : ''}${p.set.weight}×${p.set.reps}`, `${p.y} lb`]) } },
+          subtitle: first && last && trainPts.length > 1 ? `${liftLabel}: ${first.y} → ${last.y} lb (${last.y >= first.y ? '+' : ''}${last.y - first.y})${trainPts.length < pts.length ? ', deloads excluded' : ''}` : `${liftLabel}: ${last.y} lb`,
+          table: { cols: ['Date', 'Best set', 'Est. 1RM'], rows: pts.slice().reverse().map(p => [formatShortDate(p.date) + (p.deload ? ' (deload)' : ''), `${p.variant ? p.variant + ' ' : ''}${p.set.weight}×${p.set.reps}${p.rpe ? ' @RPE ' + p.rpe : ''}`, `${p.y} lb`]) } },
         React.createElement('select', { value: lift, onChange: e => setProgressLift(e.target.value), className: 'w-full bg-gray-700 rounded-lg px-2 py-1.5 text-sm mb-2' },
           familyNames.length > 0 && React.createElement('optgroup', { label: 'Lift families (variants combined)' },
             familyNames.map(n => React.createElement('option', { key: 'f' + n, value: 'family:' + n }, `${n}: all variants (${pd.families[n].length})`))),
           React.createElement('optgroup', { label: 'Individual lifts' },
             liftNames.map(n => React.createElement('option', { key: n, value: n }, `${n} (${pd.lifts[n].length})`)))),
-        React.createElement(LineChart, { unit: 'lb, Epley estimate from best set (≤12 reps)',
-          points: pts.map(p => ({ ...p, tip: `${formatShortDate(p.date)} · ${p.y} lb (${p.variant ? p.variant + ' ' : ''}${p.set.weight}×${p.set.reps})` })) })),
+        React.createElement(LineChart, { unit: `lb, Epley estimate from best set (≤12 reps)${pts.some(p => p.deload) ? ' · ○ deload' : ''}`,
+          points: pts.map(p => ({ ...p, tip: `${formatShortDate(p.date)} · ${p.y} lb (${p.variant ? p.variant + ' ' : ''}${p.set.weight}×${p.set.reps}${p.rpe ? ' @RPE ' + p.rpe : ''})${p.deload ? ' · deload' : ''}` })) })),
       React.createElement(ChartCard, {
           title: 'Weekly running', subtitle: 'Logged miles vs plan target',
           legend: [{ label: 'Logged', kind: 'bar' }, { label: 'Target', kind: 'ref' }],
@@ -1105,6 +1131,7 @@ function WorkoutTracker() {
                   .catch(() => window.prompt('Copy this setup link:', link));
               },
               className: 'w-full py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm' }, '🔗 Copy setup link for another device'),
+            React.createElement('button', { onClick: exportBackup, className: 'w-full py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm' }, '⬇ Export backup (JSON)'),
             (syncStatus === 'error' || syncStatus === 'outdated') && syncError && React.createElement('div', { className: 'text-xs text-red-400' }, syncError)),
           React.createElement('div', { className: 'border-t border-gray-700 my-4' }),
           React.createElement('div', { className: 'space-y-3' },
@@ -1159,7 +1186,7 @@ function WorkoutTracker() {
                     if (!s.done) setRestSeconds(restDefault);
                   },
                   title: s.done ? 'Mark set not done' : 'Mark set done and start rest',
-                  className: `w-12 shrink-0 h-9 rounded-lg text-xs font-medium ${s.done ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}` },
+                  className: `w-14 shrink-0 h-11 rounded-lg text-xs font-medium ${s.done ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}` },
                   s.done ? '✓' : `Set ${i + 1}`),
                 React.createElement('input', { type: 'text', inputMode: 'decimal', value: s.weight,
                   onChange: e => {
@@ -1182,11 +1209,25 @@ function WorkoutTracker() {
               onClick: () => setLogEntry({ ...logEntry, setLogs: [...(logEntry.setLogs || []), { weight: logEntry.setLogs?.length ? logEntry.setLogs[logEntry.setLogs.length - 1].weight : '', reps: defaultReps(currentExercise.reps), notes: '' }] }),
               className: 'w-full py-2 border border-dashed border-gray-600 rounded-lg text-sm text-gray-400 hover:border-cyan-500 hover:text-cyan-400'
             }, '+ Add set'),
+            // Session RPE for this lift (optional); tap again to clear.
+            React.createElement('div', { className: 'flex items-center gap-1.5' },
+              React.createElement('span', { className: 'text-sm text-gray-400 w-10' }, 'RPE'),
+              ['6', '7', '8', '9', '10'].map(v => React.createElement('button', { key: v, 'aria-pressed': logEntry.rpe === v,
+                onClick: () => setLogEntry({ ...logEntry, rpe: logEntry.rpe === v ? '' : v }),
+                className: `flex-1 h-11 rounded-lg text-sm font-medium ${logEntry.rpe === v ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}` }, v))),
             React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'Notes'),
-              React.createElement('textarea', { value: logEntry.notes, onChange: e => setLogEntry({ ...logEntry, notes: e.target.value }), placeholder: 'Form, RPE...', className: 'w-full bg-gray-700 rounded-lg px-3 py-2 h-20 resize-none' }))),
+              React.createElement('textarea', { value: logEntry.notes, onChange: e => setLogEntry({ ...logEntry, notes: e.target.value }), placeholder: 'Form, cues, how it felt...', className: 'w-full bg-gray-700 rounded-lg px-3 py-2 h-20 resize-none' }))),
         // Sticky footer inside the scrolling modal: Save stays on screen however many sets there are.
         React.createElement('div', { className: 'sticky bottom-0 -mx-5 mt-4 px-5 pt-3 pb-5 bg-gray-800 border-t border-gray-700/60' },
-          React.createElement('button', { onClick: saveLog, className: 'w-full py-3 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-xl font-semibold' }, 'Save & Complete ✓')))),
+          (() => {
+            const sets = !isCardioEntry(currentExercise) ? (logEntry.setLogs || []) : [];
+            const checked = sets.filter(sl => sl.done).length, partial = checked > 0 && checked < sets.length;
+            return React.createElement(React.Fragment, null,
+              React.createElement('button', { onClick: () => saveLog(), className: 'w-full py-3 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-xl font-semibold' },
+                partial ? `Save ${checked} of ${sets.length} sets ✓` : 'Save & Complete ✓'),
+              partial && React.createElement('button', { onClick: () => saveLog({ all: true }), className: 'w-full mt-2 py-1.5 text-xs text-gray-400 hover:text-cyan-300' },
+                `Save all ${sets.length} sets (include unchecked)`));
+          })()))),
 
     notification && React.createElement('div', { className: `fixed top-4 left-1/2 -translate-x-1/2 max-w-[90vw] text-center px-4 py-2 rounded-lg ${notification.type === 'success' ? 'bg-green-600' : 'bg-red-600'} text-white font-medium z-[60] shadow-lg` }, notification.message)
   );

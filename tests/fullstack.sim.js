@@ -113,6 +113,12 @@ const fmtNum = n => n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n 
   ];
   checks.forEach(([n, got, want]) => assert.equal(got.trim(), want, `${n}: UI "${got}" vs expected "${want}"`));
   console.log('✓ Progress tiles match independent math:', checks.map(([n, , w]) => `${n}=${w}`).join(', '));
+  const headline = await p.locator('text=/all variants\\): \\d+ → \\d+ lb/').first().innerText();
+  const [, a1, b1] = /(\d+) → (\d+) lb/.exec(headline);
+  assert(+b1 > +a1 && /deloads excluded/.test(headline), 'e1RM headline ignores deload dip: ' + headline);
+  const hollow = await p.locator('svg circle[fill="#1f2937"]').count();
+  assert(hollow > 0, 'deload points drawn hollow');
+  console.log(`✓ lift headline "${headline.trim()}", ${hollow} hollow deload markers`);
   await p.screenshot({ path: path.join(OUT, 'sim-progress.png'), fullPage: true });
 
   // 3. Today's lift via UI with check-offs (3 of N sets) -> real backend row
@@ -122,7 +128,12 @@ const fmtNum = n => n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n 
   const card = p.locator(`div.cursor-pointer:has-text("${lift.name}")`).first();
   const cardText = await card.innerText();
   assert(/Last .*→ (Try|Repeat|Deload)/s.test(cardText), 'suggestion on card: ' + cardText);
+  assert(/Deload: \d+ \(\d+%\)/.test(cardText), 'deload suggestion has a number: ' + cardText);
   await card.click();
+  const w0 = await p.inputValue('input[placeholder=Weight] >> nth=0');
+  assert(+w0 > 0, 'deload weight pre-filled, got "' + w0 + '"');
+  await p.fill('textarea', '=HYPERLINK("x") felt easy');      // formula-looking note
+  await p.click('button[aria-pressed]:text-is("6")');
   const doneBtns = p.locator('button[title="Mark set done and start rest"]');
   const nSets = await doneBtns.count();
   for (let i = 0; i < Math.min(3, nSets); i++) await p.locator('button[title="Mark set done and start rest"]').first().click();
@@ -131,6 +142,9 @@ const fmtNum = n => n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n 
   assert(row, 'Sheet row written for today');
   const savedSets = JSON.parse(row[7]).setLogs.length;
   assert.equal(savedSets, Math.min(3, nSets), 'only checked sets saved');
+  assert(/^\d/.test(row[4]) && / @RPE 6$/.test(row[4]), 'Sheet summary has weights + RPE: ' + row[4]);
+  assert(row[5].startsWith("'="), 'formula-looking note stored as literal text: ' + row[5]);
+  assert(env.sheets.Log.textCols.has(5) && env.sheets.Log.textCols.has(6), 'Summary/Notes columns text-formatted');
   console.log(`✓ logged ${lift.name} via UI: ${savedSets}/${nSets} checked sets saved, Sheet summary "${row[4]}"`);
 
   // 4. Offline save, then reconnect + manual sync
@@ -161,7 +175,16 @@ const fmtNum = n => n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n 
   assert(!(await p.locator(`div.cursor-pointer:has-text("${second.name}")`).first().innerText()).includes('Logged:'), 'phone applied removal');
   console.log('✓ removal on laptop reached the phone via the server');
 
-  // 6. Week view + screenshots
+  // 6. Export backup
+  await p.click('button[title="Settings"]');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('text=⬇ Export backup (JSON)')]);
+  const backup = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  const bCount = Object.values(backup.workoutLog).reduce((a, d) => a + Object.values(d).reduce((b, x) => b + Object.keys(x).length, 0), 0);
+  assert(bCount >= history.length && /^workout-backup-2027-02-26\.json$/.test(dl.suggestedFilename()), 'backup has every entry');
+  console.log(`✓ export backup: ${dl.suggestedFilename()} with ${bCount} entries`);
+  await p.keyboard.press('Escape');
+
+  // 7. Week view + screenshots
   await p.click('button:has-text("Week")'); await p.waitForTimeout(200);
   await p.screenshot({ path: path.join(OUT, 'sim-week.png'), fullPage: true });
   await p.click('button:has-text("Day")'); await p.screenshot({ path: path.join(OUT, 'sim-day.png'), fullPage: true });
