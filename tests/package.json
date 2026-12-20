@@ -1,0 +1,13 @@
+{
+  "name": "workout-tracker-tests",
+  "private": true,
+  "description": "Browser (headless Chrome via playwright-core) and Apps Script tests for the workout tracker",
+  "scripts": {
+    "test": "node apps-script.test.js && node browser.test.js",
+    "test:backend": "node apps-script.test.js",
+    "test:browser": "node browser.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

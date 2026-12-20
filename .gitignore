@@ -6,6 +6,8 @@
 # GitHub personal access token (local only, never commit)
 .github-pat
 
-# Sync key and the Google Sites build that embeds it (repo is public)
-.sync-key
-workout/*.embed.html
+
+# Test dependencies and screenshots
+tests/node_modules/
+tests/output/
+tests/package-lock.json

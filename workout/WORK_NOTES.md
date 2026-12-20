@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `strength-cardio-sites.html`: **primary** tracker (Google Sites embed with Sheets sync). Source of truth.
+- `strength-cardio-sites.html`: **primary** tracker, served by GitHub Pages (https://lannoy09.github.io/workout/) with Google Sheets sync. Source of truth. Google Sites is no longer used.
 - `index.html`: redirect to `strength-cardio-sites.html` (keeps the old Pages URL working; not a copy, so it never goes out of date).
 - `strength-cardio.html`: local-only build, generated from the Sites file with `BACKEND_URL = ''`.
 - `strength-cardio-sites-apps-script.gs`: Sheets backend.
@@ -47,6 +47,14 @@ The Nov 26-27 work on `gh-pages` (periodized plan, generator, features) was neve
 - Weekly summary in Week view: sessions, sets, PRs, missed, volume (now uses local dates, not UTC).
 
 Finale weeks 49-52 have no Wednesday run slot, so they carry 2 runs (13.5 to 19 mi).
+
+## Pass 1-3 features (2026-12-20)
+
+- **Logging:** last session + suggested weight on each lift (Try +5 / Repeat / Deload), reps pre-fill the low end of the range, weight carries forward across sets, tap a set to check it off (starts the rest timer at your last-chosen length; if any set is checked, only checked sets are saved), Remove log (syncs as a newer deleted entry), confirm before logging a future day, Escape closes dialogs, swipe changes day/week.
+- **Progress tab:** completion, miles vs target, volume, PRs; estimated 1RM per lift family (Squat, Bench, Deadlift, Overhead Press; variants combined) or per lift; weekly running vs target, volume, completion. Every chart has a Table view.
+- **Speed:** no in-browser Babel (the code has no JSX) and the Excel reader loads only on Import: first render 3.2 s -> 0.72 s, download 3.65 MB -> 0.88 MB (phone viewport, 4x CPU throttle).
+- **Sync key setup:** Settings > Copy setup link gives `...#key=<SYNC_KEY>`; open it once per device. The key is stored locally and stripped from the URL; the #fragment never reaches a server. Never commit the key (the repo is public).
+- **Tests:** `cd tests && npm install && npm test` (Apps Script mock + headless Chrome scenarios).
 
 ## Individual lift logging fix
 
