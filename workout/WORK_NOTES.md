@@ -3,6 +3,7 @@
 ## Layout
 
 - `strength-cardio-sites.html`: **primary** tracker (Google Sites embed with Sheets sync). Source of truth.
+- `index.html`: redirect to `strength-cardio-sites.html` (keeps the old Pages URL working; not a copy, so it never goes out of date).
 - `strength-cardio.html`: local-only build, generated from the Sites file with `BACKEND_URL = ''`.
 - `strength-cardio-sites-apps-script.gs`: Sheets backend.
 - `generate_plan.py`: builds the plan and writes it into the Sites file, then regenerates `strength-cardio.html`. Run `python3 generate_plan.py` after any plan change; don't hand-edit `DEFAULT_WORKOUT_DATA`.
