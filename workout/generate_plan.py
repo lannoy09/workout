@@ -527,6 +527,80 @@ def apply_run_targets(plan, marathon_path):
     return plan
 
 
+# --- Row + trainer targets ---------------------------------------------------
+# Tue PM row is the one quality aerobic session of the week; Mon/Thu bikes follow
+# heavy leg days, so they stay strictly Zone 2 (no intervals) to protect leg strength.
+# Volume steps DOWN in Phase 3 because running peaks there (22-37.5 mi/week).
+# Row paces are offsets from your 10k erg pace per 500 m (P10k). Set ROW_10K_SPLIT
+# (e.g. '2:05') to print absolute splits instead of offsets.
+ROW_10K_SPLIT = '2:00.75'  # 40:15 10k erg (2026-12-20)
+
+def _split(offset):
+    if not ROW_10K_SPLIT:
+        return f'P10k {offset:+d}s/500m' if offset else 'P10k'
+    m, sec = ROW_10K_SPLIT.split(':')
+    t = int(m) * 60 + float(sec) + offset
+    return f'{int(t // 60)}:{t % 60:04.1f}/500m'
+
+# (meters of work, session name, notes) per phase, per build week W1..W3
+ROW_PHASES = [
+    # Phase 1 Hypertrophy Base: aerobic volume, technique at low rate
+    [(m, f'Row: {m:,} m steady', f'{m:,} m continuous at {_split(12)} to {_split(15)}, rate 18-20. Nasal-breathing effort; legs-body-arms sequence.')
+     for m in (6000, 7000, 8000)],
+    # Phase 2 Strength: threshold intervals, moderate total work
+    [(n * 1500 + 2000, f'Row: {n}×1,500 m threshold', f'1,000 m easy, then {n}×1,500 m at {_split(-2)} to {_split(0)} (rate 22-24), 3:00 easy paddle between. 1,000 m cool-down.')
+     for n in (3, 4, 5)],
+    # Phase 3 Power / Hybrid: short, sharp, low fatigue (running is at its peak)
+    [(n * 250 + 3000, f'Row: {n}×250 m power', f'1,500 m easy with 3 builds, then {n}×250 m at {_split(-12)} or faster (rate 28-32), 1:30 easy between. 1,500 m cool-down.')
+     for n in (6, 8, 10)],
+    # Phase 4 Peak Strength: steady aerobic, finish with a 10k-pace piece
+    [(m, f'Row: {m:,} m steady + finish', f'{m - 1000:,} m at {_split(12)}, last 1,000 m at {_split(0)}. Rate 18-20, then 22-24 for the finish.')
+     for m in (7000, 7000, 8000)],
+]
+ROW_FINALE = [4000, 4000, 3000, 3000]   # weeks 49-52, all easy
+
+# Trainer: minutes per phase (Mon, Thu); deload 25. Zone 2 = 60-70% FTP or HR zone 2.
+BIKE_PHASES = [(45, 40), (40, 35), (30, 30), (40, 35)]
+BIKE_NOTE = '{m} min Zone 2 on the trainer: 60-70% FTP (or HR zone 2), cadence 85-95. No intervals: this follows a heavy leg session.'
+SPIN_NOTE = '20-30 min recovery spin under 55% FTP, cadence 90+. Walk instead if legs are heavy.'
+
+def apply_cardio_targets(plan):
+    for d in plan.values():
+        w = d['week']
+        for slot in ('am', 'pm'):
+            p = d[slot]
+            if not p or p.get('type') != 'Run/Cardio':
+                continue
+            name = p['session']
+            if w == 0 or not (name.startswith('Row') or name.startswith('Bike') or name == 'Easy Recovery Spin'):
+                continue
+            if name.startswith('Row'):
+                if w >= 49:
+                    m = ROW_FINALE[w - 49]
+                    d[slot] = {'session': f'Row: {m:,} m easy', 'type': 'Run/Cardio', 'exercises': None,
+                               'targetMeters': m, 'notes': f'{m:,} m at {_split(15)}, rate 18. Keep it light for test week.'}
+                    continue
+                phase_idx, build_idx = (w - 1) // 12, (w - 1) % 4
+                if build_idx == 3:  # deload; shorter in Phase 3 so it stays below that phase's build weeks
+                    m = 4000 if phase_idx == 2 else 5000
+                    sess, note = f'Row: {m:,} m easy', f'{m:,} m at {_split(18)}, rate 18. Deload: easy, technical.'
+                else:
+                    m, sess, note = ROW_PHASES[phase_idx][build_idx]
+                d[slot] = {'session': sess, 'type': 'Run/Cardio', 'exercises': None, 'targetMeters': m, 'notes': note}
+            elif name == 'Easy Recovery Spin':
+                p['notes'] = SPIN_NOTE
+            else:  # Bike
+                if w >= 49:
+                    mins = 25 if w in (49, 52) else 30
+                else:
+                    phase_idx, build_idx = (w - 1) // 12, (w - 1) % 4
+                    mon, thu = BIKE_PHASES[phase_idx]
+                    mins = 25 if build_idx == 3 else (mon if d['day'] == 'Mon' else thu)
+                d[slot] = {'session': f'Bike: {mins} min Zone 2', 'type': 'Run/Cardio', 'exercises': None,
+                           'targetMinutes': mins, 'notes': BIKE_NOTE.format(m=mins)}
+    return plan
+
+
 def write_local_build(sites_path, local_path):
     """strength-cardio.html = Sites build with sync disabled (single source of truth)."""
     html = Path(sites_path).read_text(encoding='utf-8')
@@ -545,7 +619,7 @@ def build_outputs():
 
 
 if __name__ == '__main__':
-    plan = apply_run_targets(add_week0(generate_plan()), HERE / 'archive' / 'run.html')
+    plan = apply_cardio_targets(apply_run_targets(add_week0(generate_plan()), HERE / 'archive' / 'run.html'))
     print(f'Generated {len(plan)} days, weeks '
           f'{min(v["week"] for v in plan.values())}-{max(v["week"] for v in plan.values())}')
     print(f'First: {min(plan)}  Last: {max(plan)}')

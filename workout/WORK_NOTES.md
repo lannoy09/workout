@@ -90,3 +90,16 @@ v2 (`strength-cardio-sites-apps-script.gs`):
 4. **e1RM headline excludes deloads;** deload points are hollow and labeled in the tooltip and table.
 5. **Export backup (JSON)** in Settings.
 6. **44px set check button;** optional **RPE 6 to 10** per lift, shown in "Last", the chart tooltip, and the Sheet summary.
+
+## Row and trainer targets (2026-12-20)
+
+`apply_cardio_targets()` in `generate_plan.py` gives every row a meter target (`targetMeters`) and every trainer ride a minute target (`targetMinutes`). The app shows them like run targets (badge, % of target) and parses "6,000 m", "6k", "45", "45:30", "1:05:00".
+
+| Phase (weeks) | Tue PM row (W1 / W2 / W3) | Mon / Thu trainer | Run mi/week |
+|---|---|---|---|
+| 1 Hypertrophy Base (1-12) | 6,000 / 7,000 / 8,000 m steady, P10k +12 to 15s | 45 / 40 min Z2 | 7.5 to 13.75 |
+| 2 Strength (13-24) | 3 / 4 / 5 × 1,500 m threshold, P10k -2 to 0s | 40 / 35 min Z2 | 14.5 to 26.5 |
+| 3 Power / Hybrid (25-36) | 6 / 8 / 10 × 250 m power, P10k -12s | 30 / 30 min Z2 | 22 to 37.5 |
+| 4 Peak Strength (37-48) | 7,000 / 7,000 / 8,000 m steady, last 1,000 m at P10k | 40 / 35 min Z2 | 25 |
+
+Deload weeks: row 5,000 m easy (4,000 m in Phase 3), trainer 25 min. Weeks 49-52: row 4,000 to 3,000 m easy. `ROW_10K_SPLIT` = 2:00.75 (40:15 10k), so notes print absolute splits (steady 2:12.8 to 2:15.8, threshold 1:58.8 to 2:00.8, power 1:48.8).
