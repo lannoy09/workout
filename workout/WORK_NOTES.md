@@ -5,6 +5,7 @@
 - `strength-cardio-sites.html`: **primary** tracker (Google Sites embed with Sheets sync). Source of truth.
 - `strength-cardio.html`: local-only build, generated from the Sites file with `BACKEND_URL = ''`.
 - `strength-cardio-sites-apps-script.gs`: Sheets backend.
+- `generate_plan.py`: builds the plan and writes it into the Sites file, then regenerates `strength-cardio.html`. Run `python3 generate_plan.py` after any plan change; don't hand-edit `DEFAULT_WORKOUT_DATA`.
 - `archive/`: the 2026 marathon trackers: `run.html` (formerly `index.html`, which was byte-identical to it; the duplicate was deleted) and `marathon-2026-mobility-plan.html` (formerly `index-2.html`). See `archive/README.md`.
 
 The new plan uses equipment mentioned in the source plans: Yukon/rotating bar, hex bar, multi-grip bench, landmine, cable row and lat pulldown stations, EZ bar, rope attachment, resistance bands, sliders/gliders, bike trainer, and rower.
@@ -16,7 +17,7 @@ The new plan uses equipment mentioned in the source plans: Yukon/rotating bar, h
 The plan is 52 weeks plus a 3-day lead-in, **Fri 2027-01-01 through Sun 2028-01-02** (367 days):
 
 - **Week 0 (Jan 1 to 3):** Week 1's Fri/Sat/Sun sessions (Upper B, a 1.5 mi easy run, a 3 mi long run, mobility), so the plan starts on New Year's Day.
-- **Week 1 onward (from Mon Jan 4):** the original plan moved forward exactly 6 weeks, so each session keeps its weekday.
+- **Week 1 onward (from Mon Jan 4):** the periodized plan from `generate_plan.py`: 4 phases x 12 weeks (Hypertrophy, Strength, Power/Hybrid, Peak Strength), each 3 build weeks + 1 deload, then weeks 49-52 Deload, Technique, Peak Prep, TEST. Primary lift variants rotate per phase with RPE/% cues.
 - Morning strength sessions with a short bike or row warmup; longer, easy aerobic work in the evening.
 - Recovery activity on Sundays; every 4th week is a deload.
 - The saved custom-plan storage key is now `strength-cardio-custom-plan-v2`, so the new default replaces the old Nov 2026 plan saved on each device. The log key is unchanged, so progress logged earlier is kept.
@@ -34,6 +35,17 @@ Running uses the 2026 marathon plan's distances (`archive/run.html`) as mileage 
 - **Weeks 1 to 36:** marathon progression, weekly target from 7.5 mi to a 37.5 mi peak (week 35; 20 mi long run). Deload weeks fall on the same weeks in both plans (every 4th).
 - **Weeks 37 to 52:** maintenance base, no race: 6 / 5 / 14 mi (25 mi a week); deload weeks 4.5 / 3.5 / 10 mi (18 mi). Marathon weeks 37 to 48 (peak, taper, race) were deliberately not used.
 - Each run session carries `targetMiles`. Cards show the target and logged miles as a % of target; the week view shows weekly target vs logged. The distance field accepts `4.2`, `4.2 mi`, or `7 km`. Imported Excel plans fall back to parsing "X mi" from notes.
+
+## Tracker features merged from gh-pages (2026-12-20)
+
+The Nov 26-27 work on `gh-pages` (periodized plan, generator, features) was never merged to `main`; it is now:
+
+- Auto-fill last session's top weight on new lift logs; select-on-focus for reps.
+- PR detection on save (toast + vibrate).
+- In-modal rest timer (60/90/120/180s).
+- Weekly summary in Week view: sessions, sets, PRs, missed, volume (now uses local dates, not UTC).
+
+Finale weeks 49-52 have no Wednesday run slot, so they carry 2 runs (13.5 to 19 mi).
 
 ## Individual lift logging fix
 
