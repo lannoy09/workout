@@ -101,6 +101,23 @@ const parseLoggedMinutes = (text) => {
   return isNaN(n) ? null : m[2] ? n * 60 : n;
 };
 
+// "2:12.8", "2:12.8/500m", "9:45/mi" -> seconds.
+const parseClock = (text) => {
+  const m = /(\d+):(\d{1,2}(?:\.\d+)?)/.exec(text || '');
+  return m ? +m[1] * 60 + parseFloat(m[2]) : null;
+};
+const fmtClock = (sec, tenths) => {
+  const r = tenths ? Math.round(sec * 10) / 10 : Math.round(sec);
+  const s = r % 60;
+  return `${Math.floor(r / 60)}:${tenths ? s.toFixed(1).padStart(4, '0') : String(s).padStart(2, '0')}`;
+};
+const fmtElapsed = (min) => min >= 60 ? fmtClock(min * 60).replace(/^(\d+):/, (_, m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:`) : fmtClock(min * 60);
+const fmtDuration = (min) => min >= 60 ? `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')}` : `${Math.round(min)} min`;
+const cardioKind = (s) => !s ? null
+  : (s.targetMeters != null || /^row/i.test(s.session || '')) ? 'row'
+  : (s.targetBikeMiles != null || /^bike/i.test(s.session || '')) ? 'bike'
+  : (getRunTarget(s) != null || /\brun\b/i.test(s.session || '')) ? 'run' : null;
+
 // One target shape for every cardio session: runs (miles), rows (meters), trainer rides (minutes).
 const getCardioTarget = (session) => {
   const mi = getRunTarget(session);
@@ -642,15 +659,21 @@ function WorkoutTracker() {
   };
 
   // Most recent earlier session of this lift that has at least one weighted set.
+  // Deload sessions are skipped (their planned light loads are not the working baseline);
+  // if a lift has only deload history, that is used rather than nothing.
+  const wasDeload = (d, s, name) => /deload/i.test(workoutPlan[d]?.[s]?.exercises?.find(e => e.name === name)?.notes || '');
   const getLastPerformance = (exerciseName) => {
     const dates = Object.keys(workoutLog).filter(d => d < selectedDate).sort().reverse();
+    let fallback = null;
     for (const d of dates) {
       for (const s of ['am', 'pm']) {
         const entry = workoutLog[d]?.[s]?.[exerciseName];
-        if (topWeight(entry) > 0) return { date: d, entry };
+        if (!(topWeight(entry) > 0)) continue;
+        if (!wasDeload(d, s, exerciseName)) return { date: d, entry };
+        fallback = fallback || { date: d, entry };
       }
     }
-    return null;
+    return fallback;
   };
 
   // Progression rule, following the plan's own cues:
@@ -677,6 +700,53 @@ function WorkoutTracker() {
     return { last, weight: top, label: missed ? `Repeat ${fmtMiles(top)} (missed reps)` : `Repeat ${fmtMiles(top)}` };
   };
 
+  // Cardio counterpart of getSuggestion: newest earlier session of the same kind (row, bike, run)
+  // with a usable distance and time or pace.
+  //   row  -> estimate current 10k pace (logged split minus that session's plan offset), improve it
+  //           0.5 s/500m when the last row hit its distance, then add today's offset
+  //   bike -> hold the last Zone 2 speed (do not chase speed in Z2); estimate time for today's miles
+  //   run  -> hold the last easy pace; estimate time
+  //   any  -> if the last one fell short (<90% of its target), build back: +10%, capped at today's target
+  const getCardioSuggestion = (session) => {
+    const kind = cardioKind(session), tgt = getCardioTarget(session);
+    if (!kind) return null;
+    const dates = Object.keys(workoutLog).filter(d => d < selectedDate).sort().reverse();
+    let last = null;
+    for (const d of dates) {
+      for (const s of ['am', 'pm']) {
+        const p = workoutPlan[d]?.[s], e = p && workoutLog[d]?.[s]?.[p.session];
+        if (!e || e.deleted || !e.completed || cardioKind(p) !== kind) continue;
+        const dist = kind === 'row' ? parseLoggedMeters(e.distance) : parseLoggedMiles(e.distance);
+        const mins = parseLoggedMinutes(e.duration), pace = parseClock(e.avgPace);
+        if (dist && (mins || pace)) { last = { date: d, plan: p, entry: e, dist, mins, pace }; break; }
+      }
+      if (last) break;
+    }
+    if (!last) return null;
+    const lastTgt = getCardioTarget(last.plan)?.value;
+    const short = lastTgt && last.dist < lastTgt * 0.9;
+    const dist = tgt ? (short ? Math.min(tgt.value, Math.round(last.dist * 1.1 * (kind === 'row' ? 1 : 10)) / (kind === 'row' ? 1 : 10)) : tgt.value) : null;
+    const when = formatDate(last.date).replace(/^\w+, /, '');
+    let lastText, pace = null, paceText = '', timeMin = null;
+    if (kind === 'row') {
+      const split = last.pace || last.mins * 60 / (last.dist / 500);
+      lastText = `Last ${when}: ${Math.round(last.dist).toLocaleString('en-US')} m${last.mins ? ' in ' + fmtElapsed(last.mins) : ''} (${fmtClock(split, true)}/500m)`;
+      const est10k = split - (last.plan.paceOffset ?? 13) - (short ? 0 : 0.5);
+      pace = est10k + (session.paceOffset ?? 13);
+      paceText = `${fmtClock(pace, true)}/500m`;
+      if ((session.paceOffset ?? 13) >= 12 && dist) timeMin = dist / 500 * pace / 60; // continuous rows only
+    } else {
+      const rate = last.mins ? last.dist / (last.mins / 60) : 3600 / last.pace; // mph
+      lastText = `Last ${when}: ${fmtMiles(Math.round(last.dist * 10) / 10)} mi${last.mins ? ' in ' + fmtElapsed(last.mins) : ''} (${kind === 'bike' ? rate.toFixed(1) + ' mph' : fmtClock(3600 / rate) + '/mi'})`;
+      pace = kind === 'bike' ? rate : 3600 / rate;
+      paceText = kind === 'bike' ? `${rate.toFixed(1)} mph` : `${fmtClock(pace)}/mi`;
+      if (dist) timeMin = dist / rate * 60;
+    }
+    const distText = dist == null ? '' : kind === 'row' ? `${Math.round(dist).toLocaleString('en-US')} m` : `${fmtMiles(dist)} mi`;
+    const label = [short ? `Build to ${distText}` : null, `${kind === 'bike' ? 'Hold' : 'Aim'} ${paceText}`, timeMin ? `~${fmtDuration(timeMin)}` : null].filter(Boolean).join(' · ');
+    return { lastText, label, paceText, distText, timeText: timeMin ? fmtDuration(timeMin) : '' };
+  };
+
   const formatLast = (last) => `Last ${formatDate(last.date).replace(/^\w+, /, '')}: ` +
     last.entry.setLogs.filter(sl => sl.weight || sl.reps).map(sl => `${sl.weight || '—'}×${sl.reps || '—'}`).join(' · ') +
     (last.entry.rpe ? ` @RPE ${last.entry.rpe}` : '');
@@ -701,7 +771,7 @@ function WorkoutTracker() {
       }
     } else {
       isCardioEntry(exercise)
-        ? setCardioLog({ duration: '', distance: '', avgPace: '', heartRate: '', notes: exercise.notes || '', completed: false })
+        ? setCardioLog({ duration: '', distance: '', avgPace: '', heartRate: '', notes: '', completed: false }) // plan notes show above; keep this box for yours
         : setLogEntry({
             setLogs: Array.from({ length: parseSetCount(exercise.sets) }, () => ({ weight: suggestedWeight(exercise), reps: defaultReps(exercise.reps), notes: '' })),
             notes: '',
@@ -996,6 +1066,8 @@ function WorkoutTracker() {
           target != null && React.createElement('div', { className: 'mt-1 inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300' }, `🎯 Target ${t.label}`),
           loggedBits.length > 0 && React.createElement('div', { className: `text-xs mt-1 ${target != null && done != null ? (done >= target * 0.95 ? 'text-emerald-300' : 'text-amber-300') : 'text-cyan-300'}` },
             `Logged: ${loggedBits.join(' · ')}${target != null && done != null ? ` (${Math.round(done / target * 100)}% of target)` : ''}`),
+          !logged && (() => { const cs = getCardioSuggestion(session); return cs && React.createElement('div', { className: 'text-xs text-gray-400 mt-1' },
+            cs.lastText, React.createElement('span', { className: 'text-amber-300' }, `  →  ${cs.label}`)); })(),
           React.createElement('div', { className: 'text-sm text-gray-400 mt-1' }, session.notes)),
         React.createElement('svg', { className: 'w-5 h-5 text-gray-500', fill: 'none', stroke: 'currentColor', viewBox: '0 0 24 24' },
           React.createElement('path', { strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 2, d: 'M9 5l7 7-7 7' }))));
@@ -1185,14 +1257,15 @@ function WorkoutTracker() {
           React.createElement('div', { className: 'space-y-4' },
             getCardioTarget(currentExercise) && React.createElement('div', { className: 'text-sm font-medium text-emerald-300 bg-emerald-900/30 p-3 rounded-lg' },
               `🎯 Target: ${getCardioTarget(currentExercise).label}`),
+            (() => { const cs = getCardioSuggestion(currentExercise); return cs && React.createElement('div', { className: 'text-xs text-gray-400 -mt-2' }, `${cs.lastText}  →  ${cs.label}`); })(),
             currentExercise.notes && React.createElement('div', { className: 'text-sm text-gray-400 bg-gray-700/50 p-3 rounded-lg' }, '📋 ' + currentExercise.notes),
             React.createElement('div', { className: 'grid grid-cols-2 gap-4' },
               React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'Duration'),
-                React.createElement('input', { type: 'text', value: cardioLog.duration, onChange: e => setCardioLog({...cardioLog, duration: e.target.value}), placeholder: getCardioTarget(currentExercise)?.field === 'duration' ? getCardioTarget(currentExercise).label : '45 min', className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
+                React.createElement('input', { type: 'text', value: cardioLog.duration, onChange: e => setCardioLog({...cardioLog, duration: e.target.value}), placeholder: getCardioSuggestion(currentExercise)?.timeText || (getCardioTarget(currentExercise)?.field === 'duration' ? getCardioTarget(currentExercise).label : '45 min'), className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
               React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'Distance'),
-                React.createElement('input', { type: 'text', value: cardioLog.distance, onChange: e => setCardioLog({...cardioLog, distance: e.target.value}), placeholder: getCardioTarget(currentExercise)?.field === 'distance' ? getCardioTarget(currentExercise).label : '4.5 mi', className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
+                React.createElement('input', { type: 'text', value: cardioLog.distance, onChange: e => setCardioLog({...cardioLog, distance: e.target.value}), placeholder: getCardioSuggestion(currentExercise)?.distText || (getCardioTarget(currentExercise)?.field === 'distance' ? getCardioTarget(currentExercise).label : '4.5 mi'), className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
               React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'Pace'),
-                React.createElement('input', { type: 'text', value: cardioLog.avgPace, onChange: e => setCardioLog({...cardioLog, avgPace: e.target.value}), placeholder: '9:30/mi', className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
+                React.createElement('input', { type: 'text', value: cardioLog.avgPace, onChange: e => setCardioLog({...cardioLog, avgPace: e.target.value}), placeholder: getCardioSuggestion(currentExercise)?.paceText || ({ row: '2:05/500m', bike: '17 mph' }[cardioKind(currentExercise)] || '9:30/mi'), className: 'w-full bg-gray-700 rounded-lg px-3 py-2' })),
               React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'HR'),
                 React.createElement('input', { type: 'text', value: cardioLog.heartRate, onChange: e => setCardioLog({...cardioLog, heartRate: e.target.value}), placeholder: '145 bpm', className: 'w-full bg-gray-700 rounded-lg px-3 py-2' }))),
             React.createElement('div', null, React.createElement('label', { className: 'block text-sm text-gray-400 mb-1' }, 'Notes'),
